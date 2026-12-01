@@ -149,7 +149,7 @@ onBeforeUnmount(() => media?.removeEventListener("change", updateMotion));
               class="specimen-card"
               :aria-label="'打开' + specimen.name + '植物档案'"
             >
-              <PlantImage :name="specimen.name" eager />
+              <PlantImage :name="specimen.name" preview eager />
               <div>
                 <strong
                   >{{ specimen.name }}

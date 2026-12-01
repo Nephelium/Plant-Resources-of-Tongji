@@ -26,6 +26,7 @@ const bbsSettings = ref<BbsSettings>({
   requireAudit: true,
   sanitizeHtml: true,
 });
+const emit = defineEmits<{ "profile-saved": [profile: SiteProfile] }>();
 const profile = ref<SiteProfile>({
   title: "",
   slogan: "",
@@ -45,11 +46,30 @@ const filteredPosts = computed(() => {
   );
 });
 
+const submitting = ref(false);
+const actionError = ref("");
+function clearSession() {
+  adminToken.value = "";
+  isAuthed.value = false;
+  try { sessionStorage.removeItem(ADMIN_TOKEN_KEY); } catch { /* storage unavailable */ }
+  authForm.value.password = "";
+  summary.value = null;
+  posts.value = [];
+  notice.value = "";
+}
+function reportError(error: unknown) {
+  const message = error instanceof Error ? error.message : "请求失败，请重试。";
+  if (message.includes("(401)")) {
+    clearSession();
+    authError.value = "登录已失效，请重新登录。";
+  } else actionError.value = message;
+}
 const loadData = async () => {
   if (!adminToken.value) {
     return;
   }
   loading.value = true;
+  actionError.value = "";
   try {
     const [s, p, siteProfile, settings] = await Promise.all([
       api.getAdminSummary(adminToken.value),
@@ -61,6 +81,8 @@ const loadData = async () => {
     posts.value = p;
     profile.value = siteProfile;
     bbsSettings.value = settings;
+  } catch (error) {
+    reportError(error);
   } finally {
     loading.value = false;
   }
@@ -72,7 +94,8 @@ const login = async () => {
     const result = await api.adminLogin(authForm.value);
     adminToken.value = result.token;
     isAuthed.value = true;
-    localStorage.setItem(ADMIN_TOKEN_KEY, result.token);
+    authForm.value.password = "";
+    try { sessionStorage.setItem(ADMIN_TOKEN_KEY, result.token); } catch { /* memory-only session */ }
     await loadData();
   } catch (error) {
     const message = error instanceof Error ? error.message : "";
@@ -83,15 +106,25 @@ const login = async () => {
   }
 };
 
-const logout = () => {
-  adminToken.value = "";
-  isAuthed.value = false;
-  localStorage.removeItem(ADMIN_TOKEN_KEY);
-  authForm.value = { username: "tongjiplants@163.com", password: "" };
-  summary.value = null;
-  posts.value = [];
-  notice.value = "";
+const logout = async () => {
+  try {
+    await api.adminLogout(adminToken.value);
+    clearSession();
+  } catch (error) { reportError(error); }
 };
+
+async function save(operation: () => Promise<unknown>, success: string) {
+  if (submitting.value) return;
+  submitting.value = true;
+  notice.value = "";
+  actionError.value = "";
+  try {
+    await operation();
+    notice.value = success;
+    await loadData();
+  } catch (error) { reportError(error); }
+  finally { submitting.value = false; }
+}
 
 const updatePost = async (
   postId: number,
@@ -110,21 +143,19 @@ const updatePost = async (
   if (!window.confirm(`确认要${actionText}帖子 #${postId} 吗？`)) {
     return;
   }
-  await api.updateAdminPost(adminToken.value, postId, action);
-  notice.value = `操作成功：已${actionText}帖子 #${postId}`;
-  await loadData();
+  await save(() => api.updateAdminPost(adminToken.value, postId, action), `已${actionText}帖子 #${postId}`);
 };
 
 const saveProfile = async () => {
-  await api.updateSiteProfile(adminToken.value, profile.value);
-  notice.value = "站点资料保存成功";
-  await loadData();
+  await save(async () => {
+    const updated = { ...profile.value };
+    await api.updateSiteProfile(adminToken.value, updated);
+    emit("profile-saved", updated);
+  }, "站点资料保存成功");
 };
 
 const saveBbsSettings = async () => {
-  await api.updateAdminBbsSettings(adminToken.value, bbsSettings.value);
-  notice.value = "留言板设置保存成功";
-  await loadData();
+  await save(() => api.updateAdminBbsSettings(adminToken.value, bbsSettings.value), "留言板设置保存成功");
 };
 
 const importFromWechat = async () => {
@@ -150,17 +181,17 @@ const importFromWechat = async () => {
 
 onMounted(async () => {
   if (STATIC_MODE) return;
-  const cached = localStorage.getItem(ADMIN_TOKEN_KEY);
+  let cached: string | null = null;
+  try {
+    localStorage.removeItem(ADMIN_TOKEN_KEY);
+    cached = sessionStorage.getItem(ADMIN_TOKEN_KEY);
+  } catch { /* login remains available without browser storage */ }
   if (!cached) {
     return;
   }
   adminToken.value = cached;
   isAuthed.value = true;
-  try {
-    await loadData();
-  } catch {
-    logout();
-  }
+  await loadData();
 });
 </script>
 
@@ -219,7 +250,8 @@ onMounted(async () => {
         }}
         ｜ 可见：{{ summary.visiblePosts }} ｜ 隐藏：{{ summary.hiddenPosts }}
       </div>
-      <div v-if="notice" class="notice">{{ notice }}</div>
+      <div v-if="actionError" role="alert" class="error">{{ actionError }}</div>
+      <div v-if="notice" role="status" class="notice">{{ notice }}</div>
       <div v-if="loading">加载中...</div>
 
       <section class="profile-form">

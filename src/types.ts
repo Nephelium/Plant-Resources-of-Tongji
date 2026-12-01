@@ -72,6 +72,8 @@ export type BbsPost = {
   replies: BbsReply[];
 };
 
+export type PublicPost = Pick<BbsPost, "id" | "author" | "face" | "title" | "content" | "createdAt" | "replies">;
+
 export type AdminSummary = {
   totalPosts: number;
   visiblePosts: number;

@@ -66,6 +66,7 @@ const router = createRouter({
   ],
   scrollBehavior(to, from, savedPosition) {
     if (savedPosition) return savedPosition;
+    if (to.name === "map" && to.hash === "#distribution") return false;
     if (to.path === from.path) return false;
     return { top: 0 };
   },

@@ -4,6 +4,7 @@ import type {
   AdminSummary,
   BaiduHealth,
   BbsPost,
+  PublicPost,
   BbsSettings,
   FeatureCollection,
   MapConfig,
@@ -33,17 +34,17 @@ const API_BASE = RAW_API_BASE.endsWith("/")
   : RAW_API_BASE;
 
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(`${API_BASE}${url}`, {
-    headers: { "Content-Type": "application/json" },
-    ...init,
-  });
+  const headers = new Headers(init?.headers);
+  if (init?.body) headers.set("Content-Type", "application/json");
+  const response = await fetch(`${API_BASE}${url}`, { ...init, headers });
   if (!response.ok) {
-    throw new Error(`请求失败: ${response.status}`);
+    const body = await response.json().catch(() => null);
+    throw new Error(`请求失败 (${response.status}) ${body?.message || ""}`.trim());
   }
   return (await response.json()) as T;
 }
 
-type LegacyPlantFeature = FeatureCollection["features"][number];
+
 
 const staticProfile: SiteProfile = {
   title: "素不莳花",
@@ -75,7 +76,7 @@ const staticTimeline: TimelineItem[] = [
 
 let legacyPointsCache: FeatureCollection | null = null;
 let legacyPointsRequest: Promise<FeatureCollection> | null = null;
-let plantsCache: PlantInfo[] | null = null;
+let catalogRequest: Promise<PlantInfo[]> | null = null;
 
 const loadLegacyPoints = async (): Promise<FeatureCollection> => {
   if (legacyPointsCache) {
@@ -107,12 +108,12 @@ const loadLegacyPoints = async (): Promise<FeatureCollection> => {
   }
 };
 
-const buildTaxonTreeFromPoints = (points: FeatureCollection): TaxonNode[] => {
+const buildTaxonTree = (plants: PlantInfo[]): TaxonNode[] => {
   const familyMap = new Map<string, Map<string, Set<string>>>();
-  for (const feature of points.features) {
-    const family = (feature.properties.category || "未知科").trim();
-    const genus = (feature.properties.family || "未知属").trim();
-    const species = (feature.properties.chinese_name || "").trim();
+  for (const plant of plants) {
+    const family = (plant.category || "未知科").trim();
+    const genus = (plant.family || "未知属").trim();
+    const species = (plant.chinese_name || "").trim();
     if (!species) continue;
     if (!familyMap.has(family)) {
       familyMap.set(family, new Map());
@@ -138,36 +139,17 @@ const buildTaxonTreeFromPoints = (points: FeatureCollection): TaxonNode[] => {
     }));
 };
 
-const buildPlantsFromPoints = (points: FeatureCollection): PlantInfo[] => {
-  if (plantsCache) return plantsCache;
-  const groups = new Map<string, LegacyPlantFeature[]>();
-  for (const feature of points.features) {
-    const key = feature.properties.chinese_name;
-    if (!key.trim()) continue;
-    if (!groups.has(key)) {
-      groups.set(key, []);
-    }
-    groups.get(key)!.push(feature);
-  }
-  plantsCache = [...groups.entries()]
-    .map(([chinese_name, list]) => {
-      const first = list[0];
-      return {
-        code_id: first.properties.code_id,
-        chinese_name,
-        scientific_name: first.properties.scientific_name,
-        category: first.properties.category,
-        family: first.properties.family,
-        flower_period: first.properties.flower_period,
-        fruit_period: first.properties.fruit_period,
-        color: first.properties.color,
-        imageUrl: plantImage(chinese_name),
-        points: list,
-      } as PlantInfo;
-    })
-    .sort((a, b) => a.chinese_name.localeCompare(b.chinese_name, "zh-CN"));
-  return plantsCache;
-};
+function loadCatalog(): Promise<PlantInfo[]> {
+  catalogRequest ??= readAsset(`${ASSET_BASE}catalog/species.json`)
+    .then((response) => response.json() as Promise<PlantInfo[]>)
+    .then((plants) => plants.map((p) => ({ ...p, imageUrl: plantImage(p.chinese_name) }))
+      .sort((a, b) => a.chinese_name.localeCompare(b.chinese_name, "zh-CN")))
+    .catch((error) => {
+      catalogRequest = null;
+      throw error;
+    });
+  return catalogRequest;
+}
 
 const readStaticVisits = () =>
   Number(readPreference("tongjiplants_static_visits", "0")) || 0;
@@ -188,12 +170,19 @@ const toStaticUrl = (rawPath: string) => {
   return `${ASSET_BASE}${rawPath}`;
 };
 
+function adminRequest<T>(url: string, token: string, init?: RequestInit) {
+  return request<T>(url, { ...init, headers: { "x-admin-token": token } });
+}
+function mediaUrl(path: string) {
+  return path.startsWith("/article-media/") ? new URL(API_BASE + path, window.location.origin).href : path;
+}
+
 export const api = {
   getArticles: async () => {
     if (STATIC_MODE) {
       return getStaticArticles();
     }
-    return request<ArticleSummary[]>("/articles");
+    return (await request<ArticleSummary[]>("/articles")).map((item) => ({ ...item, coverImage: mediaUrl(item.coverImage) }));
   },
   getArticle: async (slug: string) => {
     if (STATIC_MODE) {
@@ -213,7 +202,8 @@ export const api = {
         coverImage: hit?.coverImage ?? "",
       } satisfies ArticleDetail;
     }
-    return request<ArticleDetail>(`/articles/${encodeURIComponent(slug)}`);
+    const article = await request<ArticleDetail>(`/articles/${encodeURIComponent(slug)}`);
+    return { ...article, basePath: mediaUrl(article.basePath), coverImage: mediaUrl(article.coverImage) };
   },
   getSiteProfile: async () => {
     if (STATIC_MODE) {
@@ -267,15 +257,13 @@ export const api = {
   },
   getTaxonTree: async () => {
     if (STATIC_MODE) {
-      const points = await loadLegacyPoints();
-      return buildTaxonTreeFromPoints(points);
+      return buildTaxonTree(await loadCatalog());
     }
     return request<TaxonNode[]>("/taxon/tree");
   },
   getPlants: async (keyword = "") => {
     if (STATIC_MODE) {
-      const points = await loadLegacyPoints();
-      const plants = buildPlantsFromPoints(points);
+      const plants = await loadCatalog();
       const kw = keyword.trim().toLowerCase();
       if (!kw) {
         return plants;
@@ -294,14 +282,14 @@ export const api = {
   },
   getPlant: async (name: string) => {
     if (STATIC_MODE) {
-      const points = await loadLegacyPoints();
-      const plants = buildPlantsFromPoints(points);
+      const plants = await loadCatalog();
       const hit = plants.find((item) => item.chinese_name === name);
       if (!hit) {
         throw new Error("请求失败: 404");
       }
       return {
         ...hit,
+        points: (await loadLegacyPoints()).features.filter((f) => f.properties.chinese_name === name),
         related: plants
           .filter(
             (item) =>
@@ -332,7 +320,7 @@ export const api = {
     if (STATIC_MODE) {
       return [];
     }
-    return request<BbsPost[]>("/bbs/posts");
+    return request<PublicPost[]>("/bbs/posts");
   },
   adminLogin: (payload: { username: string; password: string }) =>
     request<{ token: string }>("/admin/login", {
@@ -346,7 +334,7 @@ export const api = {
     title: string;
     content: string;
   }) =>
-    request<BbsPost>("/bbs/posts", {
+    request<PublicPost>("/bbs/posts", {
       method: "POST",
       body: JSON.stringify(payload),
     }),
@@ -355,32 +343,33 @@ export const api = {
       method: "POST",
       body: JSON.stringify(payload),
     }),
+  adminLogout: (token: string) => adminRequest("/admin/logout", token, { method: "POST" }),
   getAdminSummary: (token: string) =>
-    request<AdminSummary>(`/admin/summary?token=${encodeURIComponent(token)}`),
+    adminRequest<AdminSummary>(`/admin/summary`, token),
   getAdminPosts: (token: string) =>
-    request<BbsPost[]>(`/admin/bbs/posts?token=${encodeURIComponent(token)}`),
+    adminRequest<BbsPost[]>(`/admin/bbs/posts`, token),
   updateAdminPost: (
     token: string,
     postId: number,
     action: "hide" | "show" | "delete" | "approve" | "reject",
   ) =>
-    request(`/admin/bbs/posts/${postId}?token=${encodeURIComponent(token)}`, {
+    adminRequest(`/admin/bbs/posts/${postId}`, token, {
       method: "PATCH",
       body: JSON.stringify({ action }),
     }),
   updateAdminBbsSettings: (token: string, payload: BbsSettings) =>
-    request(`/admin/bbs/settings?token=${encodeURIComponent(token)}`, {
+    adminRequest(`/admin/bbs/settings`, token, {
       method: "PATCH",
       body: JSON.stringify(payload),
     }),
   updateSiteProfile: (token: string, payload: SiteProfile) =>
-    request(`/admin/site/profile?token=${encodeURIComponent(token)}`, {
+    adminRequest(`/admin/site/profile`, token, {
       method: "PATCH",
       body: JSON.stringify(payload),
     }),
   importWechatArticle: (token: string, url: string) =>
-    request<ArticleSummary>(
-      `/admin/articles/import?token=${encodeURIComponent(token)}`,
+    adminRequest<ArticleSummary>(
+      `/admin/articles/import`, token,
       {
         method: "POST",
         body: JSON.stringify({ url }),

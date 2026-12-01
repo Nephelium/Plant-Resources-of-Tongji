@@ -326,6 +326,30 @@ async (page) => {
     "导航后自动收起手机菜单",
   );
   await screenshot("search-mobile");
+  await page.getByRole("searchbox", { name: "检索植物" }).fill("玉兰");
+  await page.getByRole("link", { name: "查看玉兰的分布", exact: true }).click();
+  await page.waitForFunction(() => {
+    const map = document.getElementById("distribution");
+    const top = map?.getBoundingClientRect().top;
+    return top !== undefined && top >= 0 && top < innerHeight / 3 &&
+      document.activeElement === map;
+  });
+  check(
+    (await page.locator(".species-filter strong").allTextContents()).join() === "玉兰",
+    "手机分布入口聚焦地图并只显示所选物种",
+  );
+  const mapSearch = page.getByRole("textbox", { name: "搜索地图植物" });
+  await mapSearch.fill("");
+  await page.waitForURL((url) => !url.hash.includes("species="));
+  await mapSearch.fill("玉兰");
+  await page.getByRole("button", { name: "筛选荷花玉兰", exact: true }).waitFor();
+  check(await page.getByRole("button", { name: "筛选二乔玉兰", exact: true }).isVisible(),
+    "手动输入仍能搜索名称相近的植物");
+  await page.goto(base + "/search?page=1.5");
+  await page.locator(".plant-card").first().waitFor();
+  check(await page.getByRole("button", { name: "上一页" }).isDisabled() &&
+    await page.getByRole("button", { name: "第1页", exact: true }).getAttribute("aria-current") === "page",
+    "非整数页码回到第一页并禁用上一页");
   for (const width of [320, 390, 768, 1024]) {
     await page.setViewportSize({ width, height: 844 });
     for (const path of [

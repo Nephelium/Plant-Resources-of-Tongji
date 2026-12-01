@@ -102,7 +102,7 @@ onMounted(async () => {
     <main id="main-content" class="site-main" tabindex="-1">
       <RouterView v-slot="{ Component }">
         <Transition name="page" mode="out-in"
-          ><component :is="Component" :key="route.path"
+          ><component :is="Component" :key="route.path" @profile-saved="profile = $event"
         /></Transition>
       </RouterView>
     </main>
@@ -131,7 +131,7 @@ onMounted(async () => {
         </div>
       </div>
       <div class="footer-bottom">
-        <span>© {{ profile.org }}</span
+        <span>© {{ profile.org }}</span><a v-if="profile.beian && /^https?:\/\//i.test(profile.beianUrl)" :href="profile.beianUrl" target="_blank" rel="noopener noreferrer">{{ profile.beian }}</a
         ><span>PLANT RESOURCES OF TONGJI</span>
       </div>
     </footer>

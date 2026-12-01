@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { ASSET_BASE } from "../env";
 import { plantImage } from "../utils/plants";
 import { plantPhotoSheet } from "../utils/photos";
 import AppIcon from "./AppIcon.vue";
@@ -8,6 +9,7 @@ const props = withDefaults(
     name: string;
     src?: string;
     eager?: boolean;
+    preview?: boolean;
     photoIndex?: number;
     fit?: "cover" | "contain";
   }>(),
@@ -18,6 +20,11 @@ const frame = ref<HTMLElement>(),
   visible = ref(props.eager);
 const url = computed(() => plantImage(props.name) || props.src);
 const sheet = computed(() => plantPhotoSheet(props.name));
+const previewFailed = ref(false);
+const previewBase = computed(() => props.preview && sheet.value && !previewFailed.value
+  ? `${ASSET_BASE}catalog/photos/${encodeURIComponent(props.name)}/${props.photoIndex}`
+  : "");
+watch(() => [props.name, props.photoIndex], () => { previewFailed.value = false; });
 const region = computed(() => {
   const value = sheet.value;
   return value?.regions[Math.min(props.photoIndex, value.regions.length - 1)];
@@ -68,8 +75,12 @@ onBeforeUnmount(() => observer?.disconnect());
     :style="region ? { aspectRatio: region[2] + '/' + region[3] } : undefined"
   >
     <template v-if="url && !failed">
+      <img v-if="previewBase && visible" class="photo-source"
+        :src="previewBase + '-320.webp'"
+        :srcset="previewBase + '-320.webp 1x, ' + previewBase + '-640.webp 2x'"
+        alt="" decoding="async" :style="{ objectFit: fit }" @error="previewFailed = true" />
       <svg
-        v-if="sheet && region && visible"
+        v-else-if="sheet && region && visible"
         :viewBox="region.join(' ')"
         :preserveAspectRatio="
           fit === 'contain' ? 'xMidYMid meet' : 'xMidYMid slice'

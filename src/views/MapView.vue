@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { api } from "../api";
 import BotanicalHero from "../components/BotanicalHero.vue";
@@ -15,9 +15,10 @@ import {
 import { plantColor, plantImage, plantLink } from "../utils/plants";
 const route = useRoute();
 const router = useRouter();
-const keyword = ref(String(route.query.q || ""));
+const routeKeyword = computed(() => String(route.query.species || route.query.q || ""));
+const keyword = ref(routeKeyword.value);
 const family = ref(String(route.query.family || ""));
-const features = ref<PlantFeature[]>([]);
+const features = shallowRef<PlantFeature[]>([]);
 const loading = ref(true);
 const error = ref("");
 const showAll = ref(false);
@@ -72,17 +73,13 @@ const speciesCount = computed(
 );
 const filtered = computed(() => {
   const q = keyword.value.trim().toLowerCase();
-  return features.value.filter(
-    (f) =>
-      (!family.value || f.properties.category === family.value) &&
-      (!q ||
-        [
-          f.properties.chinese_name,
-          f.properties.scientific_name,
-          f.properties.category,
-          f.properties.family,
-        ].some((v) => v.toLowerCase().includes(q))),
-  );
+  const exact = q && route.query.species === keyword.value;
+  return features.value.filter(({ properties: plant }) => {
+    if (family.value && plant.category !== family.value) return false;
+    if (exact) return plant.chinese_name === keyword.value;
+    return !q || [plant.chinese_name, plant.scientific_name, plant.category, plant.family]
+      .some((value) => value.toLowerCase().includes(q));
+  });
 });
 const species = computed(() => {
   const items = new Map<
@@ -127,22 +124,32 @@ function clear() {
 function explore() {
   document.getElementById("explore")?.scrollIntoView({ block: "start" });
 }
+function selectSpecies(name: string) {
+  void router.replace({
+    query: { species: name, family: family.value || undefined },
+  });
+}
 watch([keyword, family], () => {
   showAll.value = false;
+  if (keyword.value === routeKeyword.value && family.value === String(route.query.family || "")) return;
+  const field = keyword.value === route.query.species ? "species" : "q";
   void router.replace({
-    query: {
-      ...(keyword.value ? { q: keyword.value } : {}),
-      ...(family.value ? { family: family.value } : {}),
-    },
+    query: { [field]: keyword.value || undefined, family: family.value || undefined },
   });
 });
 watch(
   () => route.query,
   (query) => {
-    keyword.value = String(query.q || "");
+    keyword.value = routeKeyword.value;
     family.value = String(query.family || "");
   },
 );
+watch([loading, () => route.hash], () => {
+  if (loading.value || route.hash !== "#distribution") return;
+  const target = document.getElementById("distribution");
+  target?.focus({ preventScroll: true });
+  target?.scrollIntoView({ block: "start" });
+}, { flush: "post" });
 onMounted(() => {
   void load();
   dayTimer = setInterval(updateDay, 60_000);
@@ -181,7 +188,7 @@ onBeforeUnmount(() => {
       </div>
       <span class="map-heading-tip">点击点位，认识身边的植物</span>
     </div>
-    <div v-if="error" class="error-state" role="alert">
+    <div v-if="error" id="distribution" tabindex="-1" class="error-state" role="alert">
       {{ error }} <button @click="load">重新加载</button>
     </div>
     <div
@@ -222,8 +229,8 @@ onBeforeUnmount(() => {
               v-for="plant in dailySpecimens"
               :key="plant.name"
               class="chip"
-              :aria-pressed="keyword === plant.name"
-              @click="keyword = keyword === plant.name ? '' : plant.name"
+              :aria-pressed="route.query.species === plant.name"
+              @click="route.query.species === plant.name ? (keyword = '') : selectSpecies(plant.name)"
             >
               {{ plant.name }}
             </button>
@@ -250,7 +257,7 @@ onBeforeUnmount(() => {
             <button
               class="species-filter"
               :aria-label="'筛选' + item.name"
-              @click="keyword = item.name"
+              @click="selectSpecies(item.name)"
             >
               <i :style="{ background: plantColor(item.family) }"></i
               ><span
@@ -278,7 +285,7 @@ onBeforeUnmount(() => {
           点位来自校园植物调查记录。<br />按科着色，放大地图可查看单株。
         </div>
       </aside>
-      <PlantMap :features="filtered" />
+      <PlantMap id="distribution" tabindex="-1" :features="filtered" :species="typeof route.query.species === 'string' ? route.query.species : undefined" />
     </div>
     <div class="section-heading" v-reveal>
       <div>

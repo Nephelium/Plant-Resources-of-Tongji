@@ -46,9 +46,7 @@ let requestId = 0,
   progressFrame = 0;
 const slug = computed(() => String(route.query.article || ""));
 const filtered = computed(() =>
-  [...articles.value]
-    .sort((a, b) => articleEditorial(a).order - articleEditorial(b).order)
-    .filter(
+  articles.value.filter(
       (a) =>
         (category.value === "全部" || articleCategory(a) === category.value) &&
         a.title.toLowerCase().includes(keyword.value.trim().toLowerCase()),
@@ -75,7 +73,7 @@ async function loadList() {
   loading.value = true;
   error.value = "";
   try {
-    articles.value = await api.getArticles();
+    articles.value = [...await api.getArticles()].sort((a, b) => articleEditorial(a).order - articleEditorial(b).order);
   } catch {
     error.value = "文章目录暂时没有加载成功。";
   } finally {

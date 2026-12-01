@@ -14,6 +14,7 @@ const props = withDefaults(
     features: PlantFeature[];
     compact?: boolean;
     label?: string;
+    species?: string;
   }>(),
   { compact: false, label: "校园植物分布地图" },
 );
@@ -42,6 +43,8 @@ let campusMap: ReturnType<typeof createCampusBasemap> | undefined;
 let hoverTooltip: L.Tooltip | undefined;
 let hoveredMarker: L.CircleMarker | undefined;
 const markerFeatures = new WeakMap<L.CircleMarker, PlantFeature>();
+const visibleMarkers = new Map<PlantFeature, L.CircleMarker>();
+let lastStyle = "";
 let observer: ResizeObserver | undefined;
 let renderTimer: ReturnType<typeof setTimeout> | undefined;
 let previousOverflow = "";
@@ -112,6 +115,9 @@ function clearHover() {
 function refreshMarkerStyle() {
   clearHover();
   const style = markerStyle();
+  const signature = JSON.stringify(style);
+  if (signature === lastStyle) return;
+  lastStyle = signature;
   layer?.eachLayer((item) => {
     const marker = item as L.CircleMarker;
     marker.setStyle(style).setRadius(style.radius);
@@ -145,10 +151,21 @@ function hoverPlant(event: L.LeafletEvent) {
 function renderPoints() {
   if (!map) return;
   clearHover();
-  layer?.remove();
-  layer = L.featureGroup();
+  if (!layer) {
+    layer = L.featureGroup();
+    layer.on("mouseover", hoverPlant).on("mouseout", clearHover);
+    if (showPlants.value) layer.addTo(map);
+  }
+  const selected = new Set(props.features);
+  for (const [feature, marker] of visibleMarkers) {
+    if (!selected.has(feature)) {
+      layer.removeLayer(marker);
+      visibleMarkers.delete(feature);
+    }
+  }
   const style = markerStyle();
-  for (const feature of props.features) {
+  for (const feature of selected) {
+    if (visibleMarkers.has(feature)) continue;
     const [lng, lat] = feature.geometry.coordinates;
     if (!Number.isFinite(lat) || !Number.isFinite(lng)) continue;
     const marker = L.circleMarker([lat, lng], {
@@ -156,11 +173,10 @@ function renderPoints() {
       fillColor: plantColor(feature.properties.category),
     });
     markerFeatures.set(marker, feature);
+    visibleMarkers.set(feature, marker);
     marker.bindPopup(() => popup(feature));
     layer.addLayer(marker);
   }
-  layer.on("mouseover", hoverPlant).on("mouseout", clearHover);
-  if (showPlants.value) layer.addTo(map);
   resetView();
   refreshMarkerStyle();
 }
@@ -370,7 +386,7 @@ onBeforeUnmount(() => {
       </button>
     </div>
     <div class="map-caption">
-      <span><i></i> 同济大学 · 四平路校区</span
+      <span><i></i> {{ species ? species + " · " + features.length + " 个点位" : "同济大学 · 四平路校区" }}</span
       >
       <div class="map-options" role="group" aria-label="地图显示">
         <label v-if="basemap === 'online'"><input v-model="quietBase" type="checkbox" />柔和底图</label>

@@ -30,6 +30,7 @@ const track = ref<HTMLElement>(),
 const labelId = "photo-title-" + useId();
 let resizeObserver: ResizeObserver | undefined,
   scrollFrame = 0;
+let requestedSlide: number | undefined;
 let drag: { x: number; left: number; id: number; moved: boolean } | null = null;
 let suppressClickUntil = 0,
   previousOverflow: string | null = null;
@@ -50,6 +51,7 @@ const reducedMotion = () =>
   matchMedia("(prefers-reduced-motion: reduce)").matches;
 function goTo(index: number, smooth = true) {
   active.value = Math.max(0, Math.min(count.value - 1, index));
+  requestedSlide = active.value;
   track.value?.scrollTo({
     left: active.value * track.value.clientWidth,
     behavior: smooth && !reducedMotion() ? "smooth" : "instant",
@@ -58,10 +60,11 @@ function goTo(index: number, smooth = true) {
 function onScroll() {
   cancelAnimationFrame(scrollFrame);
   scrollFrame = requestAnimationFrame(() => {
-    if (track.value?.clientWidth)
-      active.value = Math.round(
-        track.value.scrollLeft / track.value.clientWidth,
-      );
+    const el = track.value;
+    if (!el?.clientWidth) return;
+    if (requestedSlide !== undefined && Math.abs(el.scrollLeft - requestedSlide * el.clientWidth) > 1) return;
+    requestedSlide = undefined;
+    active.value = Math.round(el.scrollLeft / el.clientWidth);
   });
 }
 function trackKey(event: KeyboardEvent) {
@@ -73,6 +76,7 @@ function trackKey(event: KeyboardEvent) {
   event.preventDefault();
 }
 function pointerDown(event: PointerEvent) {
+  requestedSlide = undefined;
   if (event.pointerType !== "mouse" || event.button !== 0 || !track.value)
     return;
   drag = {
@@ -193,6 +197,7 @@ onBeforeUnmount(() => {
         :aria-label="name + '照片，可左右滑动'"
         tabindex="0"
         @scroll.passive="onScroll"
+        @wheel.passive="requestedSlide = undefined"
         @keydown="trackKey"
         @pointerdown="pointerDown"
         @pointermove="pointerMove"
@@ -213,6 +218,7 @@ onBeforeUnmount(() => {
             :name="name"
             :src="src"
             :photo-index="i"
+            :preview="compact"
             :fit="compact ? 'cover' : 'contain'"
             :eager="eager && i === 0"
           />

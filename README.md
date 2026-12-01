@@ -304,3 +304,8 @@ npx --yes --package @playwright/cli playwright-cli -s=tongji-check run-code --fi
 照片、文章、植物记录与头像沿用项目原有署名和授权。使用这些内容时请保留相应署名，并按各自授权范围处理。
 
 愿每一次路过，都多认出一株植物。
+
+
+### 更新检索索引与照片预览
+
+发布到 GitHub Pages 的图鉴直接读取 `public/catalog/species.json`。卡片按屏幕大小加载 WebP 预览，档案和放大窗口保留原始照片。修改调查数据、照片或裁切区域后，在前端目录运行 `python scripts/build-catalog.py`（需要 Python 和 Pillow），将生成的索引和预览一并提交。仅浏览网站无需运行 Python 或 API 服务。

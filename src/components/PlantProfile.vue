@@ -3,7 +3,7 @@ import type { PlantInfo } from "../types";
 import PlantGallery from "./PlantGallery.vue";
 import PlantMap from "./PlantMap.vue";
 import AppIcon from "./AppIcon.vue";
-import { periodLabel, plantLink } from "../utils/plants";
+import { distributionLink, periodLabel, plantLink } from "../utils/plants";
 defineProps<{ plant: PlantInfo; compact?: boolean }>();
 </script>
 <template>
@@ -15,7 +15,7 @@ defineProps<{ plant: PlantInfo; compact?: boolean }>();
         <p class="latin-name">{{ plant.scientific_name }}</p>
       </div>
       <RouterLink
-        :to="{ path: '/', query: { q: plant.chinese_name } }"
+        :to="distributionLink(plant.chinese_name)"
         class="button button-primary"
         ><AppIcon name="pin" :size="16" />在地图上寻找</RouterLink
       >

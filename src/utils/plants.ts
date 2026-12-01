@@ -10,6 +10,11 @@ export const plantLink = (name: string) => ({
   name: "plant-detail",
   params: { name },
 });
+export const distributionLink = (species: string) => ({
+  name: "map",
+  query: { species },
+  hash: "#distribution",
+});
 export const periodLabel = (value?: string) =>
   !value || value.trim() === "-" ? "暂无记录" : value;
 export const plantColor = (family: string) => {

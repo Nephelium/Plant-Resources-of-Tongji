@@ -6,7 +6,7 @@ import type { PlantInfo } from "../types";
 import AppIcon from "../components/AppIcon.vue";
 import PageHeading from "../components/PageHeading.vue";
 import PlantGallery from "../components/PlantGallery.vue";
-import { plantLink } from "../utils/plants";
+import { distributionLink, plantLink } from "../utils/plants";
 import { readPreference, writePreference } from "../utils/storage";
 const route = useRoute(),
   router = useRouter();
@@ -20,7 +20,11 @@ const layout = ref(
     ? "list"
     : "grid",
 );
-const page = ref(Math.max(1, Number(route.query.page) || 1));
+function readPage(value: unknown) {
+  const n = Number(value);
+  return Number.isSafeInteger(n) && n > 0 ? n : 1;
+}
+const page = ref(readPage(route.query.page));
 const pageSize = 24;
 const resultsStart = ref<HTMLElement>();
 const families = computed(() =>
@@ -70,7 +74,7 @@ watch(
     family.value = String(query.family || "");
     page.value = Math.min(
       totalPages.value,
-      Math.max(1, Number(query.page) || 1),
+      readPage(query.page),
     );
   },
 );
@@ -203,7 +207,8 @@ onMounted(load);
           <p class="plant-latin">{{ plant.scientific_name }}</p>
           <div class="plant-card-meta">
             <span>{{ plant.family }}</span
-            ><RouterLink :to="{ path: '/', query: { q: plant.chinese_name } }"
+            ><RouterLink :to="distributionLink(plant.chinese_name)"
+              :aria-label="'查看' + plant.chinese_name + '的分布'"
               ><AppIcon name="pin" :size="12" />查看分布</RouterLink
             >
           </div>
@@ -398,18 +403,25 @@ onMounted(load);
 }
 .plant-card-meta {
   display: flex;
+  align-items: center;
+  flex-wrap: wrap;
   justify-content: space-between;
   gap: 6px;
-  padding-top: 12px;
+  padding-top: 8px;
   border-top: 1px solid var(--line);
   color: var(--muted);
-  font-size: 10px;
+  font-size: 12px;
 }
 .plant-card-meta a {
-  display: flex;
+  display: inline-flex;
   align-items: center;
   gap: 4px;
   color: var(--primary);
+  background: var(--leaf-tint);
+  border-radius: 10px;
+  padding: 4px 8px;
+  min-height: 32px;
+  font-weight: 600;
 }
 .catalog-list {
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -503,9 +515,6 @@ onMounted(load);
     min-height: 33px;
     margin: 8px 0 12px;
   }
-  .plant-card-meta {
-    flex-wrap: wrap;
-  }
   .popular > span {
     display: none;
   }
@@ -557,7 +566,12 @@ onMounted(load);
     bottom: 9px;
   }
   .plant-card-meta {
-    font-size: 10px;
+    display: grid;
+    gap: 6px;
+  }
+  .plant-card-meta a {
+    justify-content: center;
+    min-height: 44px;
   }
   .popular {
     gap: 6px;

@@ -2,10 +2,10 @@
 import { computed, onMounted, reactive, ref } from "vue";
 import { api } from "../api";
 import { ASSET_BASE, STATIC_MODE } from "../env";
-import type { BbsPost, BbsSettings } from "../types";
+import type { PublicPost, BbsSettings } from "../types";
 import PageHeading from "../components/PageHeading.vue";
 import AppIcon from "../components/AppIcon.vue";
-const posts = ref<BbsPost[]>([]),
+const posts = ref<PublicPost[]>([]),
   loading = ref(false),
   submitting = ref(false),
   replyBusy = ref<number | null>(null);
